@@ -42,10 +42,10 @@ export default function ProjectWorkspaceGateLayout({
         const workspaceId = project.workspaceId;
         const workspaceAccessible = Boolean(
           workspaceId &&
-            workspaces.some(
-              (workspace) =>
-                workspace.id === workspaceId && workspace.status === "ACTIVE",
-            ),
+          workspaces.some(
+            (workspace) =>
+              workspace.id === workspaceId && workspace.status === "ACTIVE",
+          ),
         );
 
         if (workspaceAccessible && workspaceId) {
@@ -69,7 +69,14 @@ export default function ProjectWorkspaceGateLayout({
     return () => {
       active = false;
     };
-  }, [projectId, retry, workspacesLoading, workspacesError, workspaces, selectWorkspace]);
+  }, [
+    projectId,
+    retry,
+    workspacesLoading,
+    workspacesError,
+    workspaces,
+    selectWorkspace,
+  ]);
 
   if (workspacesLoading) {
     return <PageSpinner fullScreen label="Checking workspace access…" />;
@@ -78,8 +85,12 @@ export default function ProjectWorkspaceGateLayout({
   if (workspacesError) {
     return (
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-4 px-6 py-12 text-center">
-        <h1 className="text-lg font-semibold text-slate-900">Workspace access could not be checked</h1>
-        <p className="text-sm text-slate-600">Retry the workspace request before opening this Project.</p>
+        <h1 className="text-lg font-semibold text-slate-900">
+          Workspace access could not be checked
+        </h1>
+        <p className="text-sm text-slate-600">
+          Retry the workspace request before opening this Project.
+        </p>
         <Button onClick={() => void refreshWorkspaces()}>Retry</Button>
       </main>
     );
@@ -94,8 +105,13 @@ export default function ProjectWorkspaceGateLayout({
       <ProjectWorkspaceBlocked />
     ) : (
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-4 px-6 py-12 text-center">
-        <h1 className="text-lg font-semibold text-slate-900">Project access could not be checked</h1>
-        <p className="text-sm text-slate-600">Check your connection and retry. Project data stays closed until access is confirmed.</p>
+        <h1 className="text-lg font-semibold text-slate-900">
+          Project access could not be checked
+        </h1>
+        <p className="text-sm text-slate-600">
+          Check your connection and retry. Project data stays closed until
+          access is confirmed.
+        </p>
         <Button onClick={() => setRetry((value) => value + 1)}>Retry</Button>
       </main>
     );
@@ -106,7 +122,9 @@ export default function ProjectWorkspaceGateLayout({
   }
 
   if (activeWorkspace?.id !== lookup.project.workspaceId) {
-    return <PageSpinner fullScreen label="Switching to the Project workspace…" />;
+    return (
+      <PageSpinner fullScreen label="Switching to the Project workspace…" />
+    );
   }
 
   return children;

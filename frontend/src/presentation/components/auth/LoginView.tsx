@@ -177,7 +177,7 @@ export function LoginView({
         <p className="mt-6 text-xs text-[#44546f]">
           Don&apos;t have an account?{" "}
           <Link
-            href="/onboarding"
+            href="/register"
             className="font-medium text-[#0c66e4] hover:underline"
           >
             Sign up for an account

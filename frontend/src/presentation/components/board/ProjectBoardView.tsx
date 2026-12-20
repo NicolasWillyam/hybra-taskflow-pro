@@ -1,337 +1,643 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useParams } from "next/navigation";
-import { AlertCircle, Kanban, Plus, RefreshCw } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  CalendarDays,
+  Check,
+  ChevronUp,
+  GripVertical,
+  MoreHorizontal,
+  Plus,
+} from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import type { BoardColumnConfig } from "@/domain/board/board-column.entity";
+import type { WorkItem, WorkItemStatus } from "@/domain/board/work-item";
 import { container } from "@/infrastructure/config/container";
-import { ApiError } from "@/infrastructure/http/http-client";
-import type { Project } from "@/domain/entities/project.entity";
+import { safeApiErrorMessage } from "@/infrastructure/http/safe-api-error-message";
+import { cn } from "@/lib/utils";
+import type {
+  IssueDetailData,
+  IssueStatusOption,
+} from "@/presentation/components/board/IssueDetailModal";
+import { buildIssueDetailFromWorkItem } from "@/presentation/components/board/board.mappers";
 
-interface BoardRecord {
+interface BoardColumnApiItem {
   id: string;
-  projectId: string;
-  name: string;
-  type: "KANBAN" | "SCRUM";
-  isDefault: boolean;
+  boardId?: string;
+  name?: string;
+  label?: string;
+  key?: string;
+  statusId?: string;
+  statusCategory?: string;
+  position?: number;
+  order?: number;
+  wipLimit?: number | null;
+  accentColor?: string;
 }
 
-interface BoardColumnRecord {
-  id: string;
-  boardId: string;
-  name: string;
-  statusId: string;
-  position: number;
+type BoardWorkItem = WorkItem & {
+  statusId?: string | null;
+  statusCategory?: string | null;
+};
+
+interface ResolvedBoardColumn extends Omit<BoardColumnConfig, "key"> {
+  key: string;
+  statusId?: string;
+  statusCategory?: string;
 }
 
-interface ProjectStatus {
-  id: string;
-  name: string;
-  category: "TO_DO" | "IN_PROGRESS" | "DONE";
-  position: number;
-  isInitial: boolean;
-  isFinal: boolean;
+interface OptimisticIssueState {
+  statusId?: string;
+  statusCategory?: string;
 }
 
-interface IssueRecord {
-  id: string;
-  projectId: string;
-  issueKey: string;
-  summary: string;
-  description?: string | null;
-  statusId: string;
-  statusCategory: ProjectStatus["category"];
-  priorityId: string;
-  assigneeId?: string | null;
-  createdAt: string;
-  updatedAt: string;
+interface ProjectBoardViewProps {
+  projectId?: string | null;
+  boardId?: string | null;
+  columns?: BoardColumnConfig[];
+  items: BoardWorkItem[];
+  issueDetailsMap: Record<string, IssueDetailData>;
+  draggedItemId: string | null;
+  dragOverColumn: WorkItemStatus | null;
+  dragOverItemId: string | null;
+  onDragStartItem: (id: string) => void;
+  onDragOverColumn: (col: WorkItemStatus | null) => void;
+  onDragOverItem: (id: string | null) => void;
+  onDragEnd: () => void;
+  onDropColumn: (col: WorkItemStatus) => void | Promise<void>;
+  onTransitionIssue?: (
+    issueId: string,
+    targetStatus: WorkItemStatus,
+    statusId?: string,
+  ) => void | Promise<void>;
+  onOpenCreate: (status: WorkItemStatus) => void;
+  onOpenIssue: (item: WorkItem, index: number) => void;
 }
 
-interface IssueListPage {
-  items: IssueRecord[];
-  total: number;
+const COLUMN_BADGE_STYLES = [
+  "bg-[#EBECF0] text-[#42526E]",
+  "bg-[#E9F2FF] text-[#0052CC]",
+  "bg-[#E3FCEF] text-[#006644]",
+  "bg-[#EAE6FF] text-[#5243AA]",
+];
+
+const DEBUG_BOARD = true;
+
+function logBoardDebug(event: string, payload?: unknown) {
+  if (!DEBUG_BOARD) return;
+  console.log(`[ProjectBoardView] ${event}`, payload ?? "");
 }
 
-function expectArray<T>(value: unknown, label: string): T[] {
-  if (!Array.isArray(value)) throw new Error(`The API returned an invalid ${label} response.`);
-  return value as T[];
+function normalizeStatusCategory(value?: string | null): string | null {
+  if (!value) return null;
+  const normalized = value
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
+  if (normalized === "TODO") return "TO_DO";
+  return normalized;
 }
 
-function getErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof ApiError && error.status === 403) {
-    return "You do not have permission to make this change in the Project.";
+function inferCategoryFromColumnName(name: string): string | undefined {
+  const normalized = name.trim().toLowerCase();
+  if (normalized.includes("done") || normalized.includes("complete")) {
+    return "DONE";
   }
-  if (error instanceof ApiError && error.status === 404) {
-    return "This Project or Board is no longer available. Refresh to check its current state.";
+  if (normalized.includes("progress") || normalized.includes("review")) {
+    return "IN_PROGRESS";
   }
-  return fallback;
+  if (
+    normalized.includes("todo") ||
+    normalized.includes("to do") ||
+    normalized.includes("backlog")
+  ) {
+    return "TO_DO";
+  }
+  return undefined;
 }
 
-export function ProjectBoardView() {
-  const { projectId } = useParams<{ projectId: string }>();
-  const [project, setProject] = useState<Project | null>(null);
-  const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null);
-  const [board, setBoard] = useState<BoardRecord | null>(null);
-  const [columns, setColumns] = useState<BoardColumnRecord[]>([]);
-  const [statuses, setStatuses] = useState<ProjectStatus[]>([]);
-  const [issues, setIssues] = useState<IssueRecord[]>([]);
-  const [totalIssues, setTotalIssues] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isCreatingBoard, setIsCreatingBoard] = useState(false);
-  const [isSavingIssue, setIsSavingIssue] = useState(false);
-  const [pendingIssueId, setPendingIssueId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [selectedStatusId, setSelectedStatusId] = useState("");
-  const [summary, setSummary] = useState("");
-  const [description, setDescription] = useState("");
-  const [selectedIssue, setSelectedIssue] = useState<IssueRecord | null>(null);
-  const [search, setSearch] = useState("");
-  const loadVersion = useRef(0);
+function mapColumnConfig(
+  col: BoardColumnApiItem | BoardColumnConfig,
+  index: number,
+): ResolvedBoardColumn {
+  const raw = col as BoardColumnApiItem;
+  const label = (raw.name || raw.label || `Column ${index + 1}`).trim();
+  const statusCategory =
+    normalizeStatusCategory(
+      raw.statusCategory ?? inferCategoryFromColumnName(label),
+    ) ?? undefined;
 
-  const loadBoard = useCallback(async () => {
-    const version = ++loadVersion.current;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const [projectRecord, boardResponse, statusResponse] = await Promise.all([
-        container.repositories.project.getProjectById(projectId),
-        container.httpClient.get<unknown>(`/projects/${projectId}/boards`),
-        container.httpClient.get<unknown>(`/projects/${projectId}/issue-statuses`),
-      ]);
-      const boardList = expectArray<BoardRecord>(boardResponse, "Board list");
-      const statusList = expectArray<ProjectStatus>(statusResponse, "Issue status list");
-      const selectedBoard = boardList.find((item) => item.isDefault) ?? boardList[0] ?? null;
+  return {
+    id: raw.id,
+    key: raw.statusId ?? statusCategory ?? String(raw.key ?? raw.id),
+    label: label.toUpperCase(),
+    statusId: raw.statusId,
+    statusCategory,
+    wipLimit: raw.wipLimit ?? null,
+    accentColor:
+      raw.accentColor ??
+      COLUMN_BADGE_STYLES[index % COLUMN_BADGE_STYLES.length],
+    order:
+      typeof raw.position === "number"
+        ? raw.position
+        : typeof raw.order === "number"
+          ? raw.order
+          : index,
+  };
+}
 
-      const issueItems: IssueRecord[] = [];
-      let offset = 0;
-      let total = Number.POSITIVE_INFINITY;
-      while (offset < total) {
-        const page = await container.httpClient.get<IssueListPage>(
-          `/projects/${projectId}/issues`,
-          { params: { offset, limit: 100, sort: "updatedAt", direction: "DESC" } },
-        );
-        if (!Array.isArray(page.items) || typeof page.total !== "number") {
-          throw new Error("The API returned an invalid Issue list response.");
-        }
-        issueItems.push(...page.items);
-        total = page.total;
-        if (page.items.length === 0) break;
-        offset += page.items.length;
-      }
+function getItemStatusMeta(
+  item: BoardWorkItem,
+  detail?: IssueDetailData,
+  optimistic?: OptimisticIssueState,
+) {
+  const itemExt = item as BoardWorkItem & {
+    raw?: { statusId?: string | null; statusCategory?: string | null };
+  };
+  const detailExt = detail as
+    | (IssueDetailData & {
+        statusId?: string | null;
+        statusCategory?: string | null;
+      })
+    | undefined;
 
-      const boardColumns = selectedBoard
-        ? expectArray<BoardColumnRecord>(
-            await container.httpClient.get<unknown>(`/boards/${selectedBoard.id}/columns`),
-            "Board column list",
-          ).sort((a, b) => a.position - b.position)
-        : [];
+  const statusId =
+    optimistic?.statusId ??
+    itemExt.statusId ??
+    itemExt.raw?.statusId ??
+    detailExt?.statusId ??
+    undefined;
 
-      if (version !== loadVersion.current) return;
+  const statusCategory = normalizeStatusCategory(
+    optimistic?.statusCategory ??
+      itemExt.statusCategory ??
+      itemExt.raw?.statusCategory ??
+      detailExt?.statusCategory ??
+      null,
+  );
 
-      setProject(projectRecord);
-      setLoadedProjectId(projectId);
-      setBoard(selectedBoard);
-      setColumns(boardColumns);
-      setStatuses(statusList.sort((a, b) => a.position - b.position));
-      setIssues(issueItems);
-      setTotalIssues(total);
-      setSelectedStatusId(statusList.find((status) => status.isInitial)?.id || statusList[0]?.id || "");
-    } catch (cause) {
-      if (version === loadVersion.current) {
-        setError(getErrorMessage(cause, "The Board could not be loaded. Check your connection and retry."));
-      }
-    } finally {
-      if (version === loadVersion.current) setIsLoading(false);
-    }
-  }, [projectId]);
+  return {
+    statusId,
+    statusCategory,
+  };
+}
+
+function resolveLegacyCallbackStatus(
+  col: ResolvedBoardColumn,
+  fallbackItemStatus?: WorkItemStatus,
+): WorkItemStatus {
+  const category = normalizeStatusCategory(col.statusCategory);
+  if (category === "DONE") return "DONE";
+  if (category === "IN_PROGRESS") return "IN_PROGRESS";
+  if (category === "TO_DO") return "TODO";
+  return fallbackItemStatus ?? "TODO";
+}
+
+export function ProjectBoardView({
+  projectId,
+  boardId,
+  columns,
+  items,
+  issueDetailsMap,
+  draggedItemId,
+  dragOverColumn,
+  dragOverItemId,
+  onDragStartItem,
+  onDragOverColumn,
+  onDragOverItem,
+  onDragEnd,
+  onDropColumn,
+  onTransitionIssue,
+  onOpenCreate,
+  onOpenIssue,
+}: ProjectBoardViewProps) {
+  const [apiColumns, setApiColumns] = useState<ResolvedBoardColumn[]>([]);
+  const [loadingColumns, setLoadingColumns] = useState(false);
+  const [columnError, setColumnError] = useState<string | null>(null);
+  const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null);
+  const [optimisticMap, setOptimisticMap] = useState<
+    Record<string, OptimisticIssueState>
+  >({});
+
+  const columnLookupId = projectId || boardId || null;
 
   useEffect(() => {
-    void Promise.resolve().then(loadBoard);
-  }, [loadBoard]);
-
-  const filteredIssues = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return issues;
-    return issues.filter((issue) => `${issue.issueKey} ${issue.summary}`.toLowerCase().includes(query));
-  }, [issues, search]);
-
-  const createBoard = async () => {
-    if (!project) return;
-    setIsCreatingBoard(true);
-    setError(null);
-    try {
-      const created = await container.httpClient.post<BoardRecord>(
-        `/projects/${projectId}/boards`,
-        { name: `${project.name} Board`, type: "KANBAN", isDefault: true },
-      );
-      for (const [position, status] of statuses.entries()) {
-        await container.httpClient.post(`/boards/${created.id}/columns`, {
-          name: status.name,
-          statusId: status.id,
-          position,
-        });
-      }
-      await loadBoard();
-    } catch (cause) {
-      await loadBoard();
-      setError(getErrorMessage(cause, "The Board could not be created. Retry or ask a Project administrator."));
-    } finally {
-      setIsCreatingBoard(false);
+    if (columns && columns.length > 0) {
+      setApiColumns([]);
+      return;
     }
-  };
 
-  const addMissingColumns = async () => {
-    if (!board) return;
-    setIsCreatingBoard(true);
-    setError(null);
-    try {
-      const mappedStatusIds = new Set(columns.map((column) => column.statusId));
-      const missingStatuses = statuses.filter((status) => !mappedStatusIds.has(status.id));
-      for (const [index, status] of missingStatuses.entries()) {
-        await container.httpClient.post(`/boards/${board.id}/columns`, {
-          name: status.name,
-          statusId: status.id,
-          position: columns.length + index,
-        });
-      }
-      await loadBoard();
-    } catch (cause) {
-      await loadBoard();
-      setError(getErrorMessage(cause, "Board columns could not be configured. Retry the operation."));
-    } finally {
-      setIsCreatingBoard(false);
-    }
-  };
-
-  const createIssue = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!summary.trim() || !selectedStatusId) return;
-    setIsSavingIssue(true);
-    setCreateError(null);
-    try {
-      await container.httpClient.post(`/projects/${projectId}/issues`, {
-        summary: summary.trim(),
-        description: description.trim() || undefined,
-        statusId: selectedStatusId,
+    if (!columnLookupId) {
+      logBoardDebug("skip getBoardColumns: projectId and boardId are empty", {
+        projectId,
+        boardId,
       });
-      setSummary("");
-      setDescription("");
-      setCreateOpen(false);
-      await loadBoard();
-    } catch (cause) {
-      setCreateError(getErrorMessage(cause, "The Issue could not be created. Check the fields and retry."));
-    } finally {
-      setIsSavingIssue(false);
+      setApiColumns([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingColumns(true);
+    setColumnError(null);
+
+    const loadColumns = async () => {
+      logBoardDebug("getBoardColumns request", {
+        projectId,
+        boardId,
+        columnLookupId,
+      });
+      const rawRes = (await container.useCases.getBoardColumns(
+        columnLookupId,
+      )) as unknown;
+      logBoardDebug("getBoardColumns raw response", rawRes);
+
+      const rawList = Array.isArray(rawRes)
+        ? rawRes
+        : Array.isArray((rawRes as { items?: unknown[] })?.items)
+          ? (rawRes as { items: BoardColumnApiItem[] }).items
+          : Array.isArray((rawRes as { data?: unknown[] })?.data)
+            ? (rawRes as { data: BoardColumnApiItem[] }).data
+            : [];
+
+      return rawList
+        .map((col, idx) => mapColumnConfig(col as BoardColumnApiItem, idx))
+        .sort((a, b) => a.order - b.order);
+    };
+
+    void loadColumns()
+      .then((mapped) => {
+        if (cancelled) return;
+        logBoardDebug("apiColumns mapped", mapped);
+        setApiColumns(mapped);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const msg = safeApiErrorMessage(err, "Failed to load columns.");
+        logBoardDebug("getBoardColumns error", { err, msg });
+        setColumnError(msg);
+        setApiColumns([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingColumns(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [columnLookupId, columns, projectId, boardId]);
+
+  useEffect(() => {
+    setOptimisticMap((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      const next = { ...prev };
+      for (const item of items) {
+        const opt = next[item.id];
+        if (!opt) continue;
+        const meta = getItemStatusMeta(item, issueDetailsMap[item.id]);
+        const matchedById = opt.statusId && meta.statusId === opt.statusId;
+        const matchedByCategory =
+          opt.statusCategory && meta.statusCategory === opt.statusCategory;
+        if (matchedById || matchedByCategory) {
+          delete next[item.id];
+        }
+      }
+      return next;
+    });
+  }, [items, issueDetailsMap]);
+
+  const renderedColumns = useMemo<ResolvedBoardColumn[]>(() => {
+    if (columns && columns.length > 0) {
+      return columns
+        .map((col, idx) => mapColumnConfig(col, idx))
+        .sort((a, b) => a.order - b.order);
+    }
+    return apiColumns;
+  }, [apiColumns, columns]);
+
+  const inferredStatusIdByCategory = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of items) {
+      const cat = normalizeStatusCategory(item.statusCategory);
+      if (cat && item.statusId && !map.has(cat)) {
+        map.set(cat, item.statusId);
+      }
+    }
+    return map;
+  }, [items]);
+
+  const itemsByColumnId = useMemo(() => {
+    const buckets = new Map<string, BoardWorkItem[]>();
+    const columnsByStatusId = new Map<string, ResolvedBoardColumn>();
+    const columnsByCategory = new Map<string, ResolvedBoardColumn>();
+
+    for (const col of renderedColumns) {
+      buckets.set(col.id, []);
+      if (col.statusId) {
+        columnsByStatusId.set(col.statusId, col);
+      }
+      const normalizedCat = normalizeStatusCategory(col.statusCategory);
+      if (normalizedCat && !columnsByCategory.has(normalizedCat)) {
+        columnsByCategory.set(normalizedCat, col);
+      }
+    }
+
+    for (const item of items) {
+      const meta = getItemStatusMeta(
+        item,
+        issueDetailsMap[item.id],
+        optimisticMap[item.id],
+      );
+
+      let matchedCol = meta.statusId
+        ? columnsByStatusId.get(meta.statusId)
+        : undefined;
+
+      if (!matchedCol && meta.statusCategory) {
+        matchedCol = columnsByCategory.get(meta.statusCategory);
+      }
+
+      if (!matchedCol && item.status) {
+        const itemStatusCat = normalizeStatusCategory(item.status);
+        if (itemStatusCat) {
+          matchedCol = columnsByCategory.get(itemStatusCat);
+        }
+      }
+
+      if (matchedCol) {
+        buckets.get(matchedCol.id)?.push(item);
+      }
+    }
+
+    return buckets;
+  }, [items, issueDetailsMap, optimisticMap, renderedColumns]);
+
+  const gridColsClass = useMemo(() => {
+    const count = renderedColumns.length;
+    if (count <= 1) return "grid-cols-1";
+    if (count === 2) return "grid-cols-1 md:grid-cols-2";
+    if (count === 3) return "grid-cols-1 md:grid-cols-3";
+    return "grid-cols-1 md:grid-cols-2 xl:grid-cols-4";
+  }, [renderedColumns.length]);
+
+  const handleDropOnColumn = async (col: ResolvedBoardColumn) => {
+    const movingId = draggedItemId;
+    const callbackStatus = resolveLegacyCallbackStatus(col);
+    const normalizedTargetCat = normalizeStatusCategory(col.statusCategory);
+    const resolvedStatusId =
+      col.statusId ??
+      (normalizedTargetCat
+        ? inferredStatusIdByCategory.get(normalizedTargetCat)
+        : undefined);
+
+    setDragOverColumnId(null);
+    onDragOverColumn(null);
+    onDragOverItem(null);
+    onDragEnd();
+
+    if (!movingId) {
+      await onDropColumn(callbackStatus);
+      return;
+    }
+
+    const currentItem = items.find((i) => i.id === movingId);
+    if (!currentItem) return;
+
+    const prevMeta = getItemStatusMeta(
+      currentItem,
+      issueDetailsMap[movingId],
+      optimisticMap[movingId],
+    );
+
+    const alreadyInCol = resolvedStatusId
+      ? prevMeta.statusId === resolvedStatusId
+      : Boolean(
+          normalizedTargetCat &&
+          prevMeta.statusCategory === normalizedTargetCat,
+        );
+
+    if (alreadyInCol) {
+      logBoardDebug("drop skipped: issue already in target column", {
+        movingId,
+        targetColumnId: col.id,
+        resolvedStatusId,
+      });
+      return;
+    }
+
+    const nextOptimistic: OptimisticIssueState = {
+      statusId: resolvedStatusId,
+      statusCategory: normalizedTargetCat ?? undefined,
+    };
+
+    setOptimisticMap((prev) => ({
+      ...prev,
+      [movingId]: nextOptimistic,
+    }));
+
+    if (onTransitionIssue) {
+      await onTransitionIssue(movingId, callbackStatus, resolvedStatusId);
+    } else {
+      await onDropColumn(callbackStatus);
     }
   };
-
-  const transitionIssue = async (issueId: string, statusId: string) => {
-    setPendingIssueId(issueId);
-    setError(null);
-    try {
-      await container.httpClient.post(`/issues/${issueId}/transition`, { statusId });
-      await loadBoard();
-    } catch (cause) {
-      setError(getErrorMessage(cause, "The Issue status could not be updated. Retry the change."));
-    } finally {
-      setPendingIssueId(null);
-    }
-  };
-
-  if (isLoading && loadedProjectId !== projectId) {
-    return <div role="status" className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500">Loading Project Board…</div>;
-  }
-
-  if (loadedProjectId !== projectId && error) {
-    return <section className="m-6 flex flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-slate-200 p-8 text-center"><AlertCircle className="h-8 w-8 text-amber-600" /><h1 className="font-semibold text-slate-900">Project data is unavailable</h1><p role="alert" className="max-w-md text-sm text-slate-600">{error}</p><Button variant="outline" onClick={() => void loadBoard()}><RefreshCw className="h-4 w-4" />Retry</Button></section>;
-  }
-
-  if (loadedProjectId !== projectId || !project) return null;
-
-  const missingStatuses = statuses.filter((status) => !columns.some((column) => column.statusId === status.id));
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-md bg-brand-subtle text-brand"><Kanban className="h-5 w-5" /></span>
-          <div className="min-w-0"><p className="text-xs text-slate-500">{project.key}</p><h1 className="truncate text-lg font-semibold text-slate-900">{board?.name ?? `${project.name} Board`}</h1></div>
-          <Badge variant="secondary">{board?.type ?? "KANBAN"}</Badge>
-        </div>
-        <div className="flex items-center gap-2">
-          <Input aria-label="Search Issues" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search Issues" className="w-52" />
-          <Button variant="outline" onClick={() => void loadBoard()} disabled={isLoading} aria-label="Refresh Board"><RefreshCw className="h-4 w-4" /></Button>
-          <Button onClick={() => setCreateOpen(true)} disabled={statuses.length === 0}><Plus className="h-4 w-4" />Create Issue</Button>
-        </div>
-      </header>
-
-      {error && <div role="alert" className="mx-6 mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
-      {board && missingStatuses.length > 0 && <div className="mx-6 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span>{columns.length === 0 ? "This Board has no columns mapped to Project statuses." : `${missingStatuses.length} Project status${missingStatuses.length === 1 ? " is" : "es are"} not mapped to this Board.`}</span><Button size="sm" variant="outline" onClick={() => void addMissingColumns()} disabled={isCreatingBoard}>{isCreatingBoard ? "Configuring…" : "Add missing status columns"}</Button></div>}
-
-      {!board ? (
-        <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-          <Kanban className="mb-4 h-10 w-10 text-slate-400" />
-          <h2 className="text-lg font-semibold text-slate-900">No Board is configured</h2>
-          <p className="mt-2 max-w-lg text-sm text-slate-600">Issues can be viewed and managed on a Board after a Project administrator creates one. This action creates a Kanban Board and maps the Project&apos;s current statuses to columns.</p>
-          <Button className="mt-5" onClick={() => void createBoard()} disabled={isCreatingBoard || statuses.length === 0}>{isCreatingBoard ? "Creating Board…" : "Create Kanban Board"}</Button>
-          {statuses.length === 0 && <p className="mt-3 text-xs text-slate-500">Project statuses could not be loaded; refresh before creating a Board.</p>}
-          {totalIssues > 0 && <p className="mt-4 text-sm text-slate-500">{totalIssues} persisted Issue{totalIssues === 1 ? "" : "s"} in this Project.</p>}
-        </div>
-      ) : columns.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-600">Configure status columns to show Issues on this Board.</div>
-      ) : (
-        <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto p-6">
-          {columns.map((column) => {
-            const status = statuses.find((item) => item.id === column.statusId);
-            const columnIssues = filteredIssues.filter((issue) => issue.statusId === column.statusId);
-            return (
-              <section key={column.id} aria-label={`${column.name}, ${columnIssues.length} Issues`} className="flex w-[300px] shrink-0 flex-col rounded-lg bg-slate-50">
-                <header className="flex items-center justify-between border-b border-slate-200 px-3 py-3"><div className="flex min-w-0 items-center gap-2"><span className={`h-2.5 w-2.5 shrink-0 rounded-full ${status?.category === "DONE" ? "bg-emerald-600" : status?.category === "IN_PROGRESS" ? "bg-blue-600" : "bg-slate-400"}`} /><h2 className="truncate text-xs font-semibold tracking-wide text-slate-700 uppercase">{column.name}</h2></div><Badge variant="secondary">{columnIssues.length}</Badge></header>
-                <div className="flex-1 space-y-2 overflow-y-auto p-2">
-                  {columnIssues.map((issue) => (
-                    <article key={issue.id} className="rounded-md border border-slate-200 bg-white p-3 shadow-xs">
-                      <button type="button" onClick={() => setSelectedIssue(issue)} className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="text-[11px] font-medium text-slate-500">{issue.issueKey}</span><span className="mt-1 block text-sm font-medium text-slate-900">{issue.summary}</span>{issue.description && <span className="mt-1 line-clamp-2 block text-xs text-slate-600">{issue.description}</span>}</button>
-                      <label className="mt-3 block text-[11px] font-medium text-slate-500" htmlFor={`status-${issue.id}`}>Status</label>
-                      <select id={`status-${issue.id}`} value={issue.statusId} disabled={pendingIssueId === issue.id} onChange={(event) => void transitionIssue(issue.id, event.target.value)} className="mt-1 h-8 w-full rounded border border-slate-200 bg-white px-2 text-xs text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                        {statuses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                      </select>
-                    </article>
-                  ))}
-                  {columnIssues.length === 0 && <p className="px-2 py-6 text-center text-xs text-slate-500">No Issues in this status.</p>}
-                </div>
-                <Button variant="ghost" size="sm" className="m-2 justify-start" onClick={() => { setSelectedStatusId(column.statusId); setCreateOpen(true); }}><Plus className="h-4 w-4" />Create Issue</Button>
-              </section>
-            );
-          })}
-          {filteredIssues.some((issue) => !columns.some((column) => column.statusId === issue.statusId)) && <section aria-label="Unmapped Issues" className="w-[300px] shrink-0 rounded-lg border border-dashed border-amber-300 p-4"><h2 className="text-sm font-semibold text-slate-900">Unmapped Issues</h2><p className="mt-1 text-xs text-slate-600">These Issues use a status that has no column on this Board.</p><div className="mt-3 space-y-2">{filteredIssues.filter((issue) => !columns.some((column) => column.statusId === issue.statusId)).map((issue) => <button key={issue.id} type="button" onClick={() => setSelectedIssue(issue)} className="block w-full rounded border border-slate-200 bg-white p-3 text-left"><span className="text-[11px] text-slate-500">{issue.issueKey}</span><span className="mt-1 block text-sm text-slate-900">{issue.summary}</span></button>)}</div></section>}
+    <>
+      {columnError && (
+        <div className="mt-3 rounded-[3px] border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+          Columns API error: {columnError}
         </div>
       )}
 
-      <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (open) setCreateError(null); }}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Create Issue</DialogTitle><DialogDescription>Add an Issue to {project.name}. It will be saved to this Project.</DialogDescription></DialogHeader>
-          <form id="create-issue-form" onSubmit={createIssue} className="space-y-4">
-            <label className="block space-y-1.5 text-sm font-medium text-slate-700">Summary<Input autoFocus maxLength={255} required value={summary} onChange={(event) => setSummary(event.target.value)} /></label>
-            <label className="block space-y-1.5 text-sm font-medium text-slate-700">Description<textarea maxLength={20000} value={description} onChange={(event) => setDescription(event.target.value)} className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" /></label>
-            <label className="block space-y-1.5 text-sm font-medium text-slate-700">Status<select value={selectedStatusId} onChange={(event) => setSelectedStatusId(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{statuses.map((status) => <option key={status.id} value={status.id}>{status.name}</option>)}</select></label>
-            {createError && <p role="alert" className="text-sm text-red-700">{createError}</p>}
-          </form>
-          <DialogFooter><Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button><Button type="submit" form="create-issue-form" disabled={isSavingIssue || !summary.trim()}>{isSavingIssue ? "Creating…" : "Create Issue"}</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {loadingColumns && renderedColumns.length === 0 ? (
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+          {[0, 1, 2].map((skeleton) => (
+            <div
+              key={skeleton}
+              className="h-44 animate-pulse rounded-[6px] bg-[#F7F8F9] p-3"
+            />
+          ))}
+        </div>
+      ) : renderedColumns.length === 0 ? (
+        <div className="mt-4 rounded-[6px] border border-dashed border-slate-300 bg-[#F7F8F9] p-6 text-center text-sm text-slate-600">
+          No columns returned for this board.
+        </div>
+      ) : (
+        <div className={cn("mt-4 grid gap-4", gridColsClass)}>
+          {renderedColumns.map((col, colIndex) => {
+            const colItems = itemsByColumnId.get(col.id) ?? [];
+            const callbackStatus = resolveLegacyCallbackStatus(col);
+            const isColTarget =
+              dragOverColumnId === col.id ||
+              (dragOverColumnId === null && dragOverColumn === callbackStatus);
+            const badgeStyle = col.accentColor?.startsWith("bg-")
+              ? col.accentColor
+              : COLUMN_BADGE_STYLES[colIndex % COLUMN_BADGE_STYLES.length];
 
-      <Dialog open={Boolean(selectedIssue)} onOpenChange={(open) => { if (!open) setSelectedIssue(null); }}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>{selectedIssue?.issueKey}</DialogTitle><DialogDescription>Issue details loaded from the Project API.</DialogDescription></DialogHeader>
-          <div className="space-y-3"><h2 className="font-medium text-slate-900">{selectedIssue?.summary}</h2><p className="whitespace-pre-wrap text-sm text-slate-700">{selectedIssue?.description || "No description provided."}</p><p className="text-xs text-slate-500">{statuses.find((status) => status.id === selectedIssue?.statusId)?.name ?? "Status unavailable"}</p></div>
-          <DialogFooter><Button variant="outline" onClick={() => setSelectedIssue(null)}>Close</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </section>
+            return (
+              <div
+                key={col.id}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (dragOverColumnId !== col.id) setDragOverColumnId(col.id);
+                  if (dragOverColumn !== callbackStatus) {
+                    onDragOverColumn(callbackStatus);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverColumnId === col.id) setDragOverColumnId(null);
+                  if (dragOverColumn === callbackStatus) {
+                    onDragOverColumn(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  void handleDropOnColumn(col);
+                }}
+                className={cn(
+                  "flex min-h-[140px] flex-col justify-between rounded-[6px] bg-[#F7F8F9] p-3 transition-all duration-150",
+                  isColTarget &&
+                    "bg-[#E9F2FF]/60 ring-2 ring-[#2684FF]/60 ring-inset",
+                )}
+              >
+                <div>
+                  <div className="flex items-center justify-between px-0.5">
+                    <div className="flex items-center gap-2">
+                      <GripVertical className="h-4 w-4 text-slate-400" />
+                      <Badge
+                        variant="secondary"
+                        className={cn(
+                          "rounded-[3px] px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase",
+                          badgeStyle,
+                        )}
+                      >
+                        {col.label}
+                      </Badge>
+                      <span className="text-[13px] font-medium text-slate-600">
+                        {colItems.length}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="text-slate-600"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </div>
+
+                  {colItems.length > 0 && (
+                    <div className="mt-3 space-y-2.5">
+                      {colItems.map((task, idx) => {
+                        const isDragging = draggedItemId === task.id;
+                        const isDropTarget = dragOverItemId === task.id;
+                        const baseDetail =
+                          issueDetailsMap[task.id] ??
+                          buildIssueDetailFromWorkItem(task, idx);
+                        const detail: IssueDetailData = {
+                          ...baseDetail,
+                          status: col.label as IssueStatusOption,
+                        };
+
+                        return (
+                          <div
+                            key={task.id}
+                            draggable
+                            onClick={() => onOpenIssue(task, idx)}
+                            onDragStart={() => onDragStartItem(task.id)}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              if (dragOverItemId !== task.id) {
+                                onDragOverItem(task.id);
+                              }
+                            }}
+                            onDragEnd={onDragEnd}
+                            className={cn(
+                              "group/card flex cursor-pointer flex-col gap-3 rounded-[6px] border border-slate-200/90 bg-white p-3.5 shadow-2xs transition-all duration-150 active:cursor-grabbing",
+                              "hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-sm",
+                              isDragging && "scale-[0.98] opacity-40",
+                              isDropTarget &&
+                                !isDragging &&
+                                "border-t-2 border-t-[#2684FF]",
+                            )}
+                          >
+                            <p className="text-[14px] leading-snug font-medium text-slate-800 group-hover/card:text-[#0052CC]">
+                              {task.title}
+                            </p>
+
+                            <div>
+                              <span className="inline-flex items-center gap-1.5 rounded-[3px] bg-[#F1F2F4] px-2 py-1 text-[11px] font-bold tracking-wide text-slate-600 uppercase">
+                                <CalendarDays className="h-3.5 w-3.5 text-slate-500" />
+                                {detail.dueDate ?? "25 OCT"}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#4C9AFF] text-white">
+                                  <Check className="h-3 w-3 stroke-[3]" />
+                                </span>
+                                <span className="text-[12px] font-medium text-slate-600">
+                                  {detail.key}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <ChevronUp className="h-4 w-4 stroke-[2.5] text-orange-500" />
+                                <Avatar className="h-6 w-6">
+                                  <AvatarFallback className="bg-[#172B4D] text-[10px] font-semibold text-white">
+                                    {detail.assignee
+                                      ? detail.assignee
+                                          .split(" ")
+                                          .map((p) => p[0])
+                                          .join("")
+                                      : "CS"}
+                                  </AvatarFallback>
+                                </Avatar>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenCreate(callbackStatus)}
+                  className="mt-3 flex w-full cursor-pointer items-center gap-2 rounded-[3px] px-1.5 py-1.5 text-left text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-200/60 hover:text-slate-900"
+                >
+                  <Plus className="h-4 w-4 text-slate-600" />
+                  Create
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {items.length === 0 && !loadingColumns && (
+        <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
+          <h2 className="text-lg font-semibold text-slate-900">
+            Visualize your work with a board
+          </h2>
+          <p className="mt-1 max-w-md text-[13px] text-slate-600">
+            Track, organize and prioritize your team&apos;s work. Get started by
+            creating an item for your team.
+          </p>
+          <Button
+            type="button"
+            onClick={() => onOpenCreate("TODO")}
+            className="mt-4 bg-[#42526E] hover:bg-[#253858]"
+          >
+            Create an item
+          </Button>
+        </div>
+      )}
+    </>
   );
 }

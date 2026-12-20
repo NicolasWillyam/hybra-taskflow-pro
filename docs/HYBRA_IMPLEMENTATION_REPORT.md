@@ -63,15 +63,15 @@ The Phase 5 API E2E and database verifier also passed; see the E2E report for de
 - **IMPLEMENTED BUT NOT FULLY VERIFIED:** Password recovery passed isolated API/outbox verification and focused unit tests. External provider delivery and browser flow remain unverified.
 - **IMPLEMENTED BUT NOT FULLY VERIFIED:** Backend profile read/update routes and frontend profile settings repository/hook exist. No profile mutation journey was tested. The current working tree has an unverified change that omits optional profile enrichment from the auth repository.
 - **PARTIALLY IMPLEMENTED:** Board and Issue UI; supported API behavior is broader than current integrated screens.
-- **BLOCKED BY ENVIRONMENT:** Browser E2E because the existing dev server held the shared Next.js development lock. Frontend production build was left unrun to avoid mutating the active server's `.next` output.
+- **BLOCKED BY ENVIRONMENT:** Interactive browser E2E; execution policy blocks launching Chrome from this environment. The earlier dev lock is no longer present, and the frontend production build passed in the Frontend Quality Follow-up.
 - **NOT IMPLEMENTED:** Complete Sprint planning and collaboration screens, and other gaps tracked in [HYBRA_REQUIREMENTS_TRACEABILITY.md](HYBRA_REQUIREMENTS_TRACEABILITY.md).
 
 ## 10. Next Engineering Actions
 
 1. Verify actual Resend delivery with a controlled test recipient; do not use real user addresses for this smoke test.
 2. Run browser verification for the profile settings flow, including auth-context refresh after save.
-3. Run browser verification for profile/auth refresh and project/board workflows when a browser automation runtime is available.
-4. Continue the incomplete Issue editor, collaboration, and Sprint UI workflows.
+3. Run browser verification for profile/auth refresh and Project Board Issue editing when an approved browser automation runtime is available.
+4. Add a Project-member listing API (or another backend contract that returns only assignable Project members), verify priority mutation end to end, then complete Issue assignment and continue collaboration and Sprint UI workflows.
 
 ## Password Recovery Follow-up — 2026-12-20
 
@@ -102,3 +102,17 @@ The final documentation records verified backend behavior separately from fronte
 Resolved the repository-wide TypeScript blockers: unified BoardView and TaskCreateModal on the lowercase legacy Button import and ProjectBoardHomeView on the lowercase Input import; replaced unsupported Base UI `asChild` props with compatibility mapping to Base UI's documented `render` prop for DropdownMenu and Popover triggers/items; rendered navigation CTAs as links instead of treating links as buttons; removed the unsupported DayPicker `initialFocus` prop; imported the missing Input; and changed the TaskCreateModal cancel action to a supported button variant. Also corrected the mutable donut-chart accumulator, activity ordering, and state-setting effects flagged by current React lint rules. Board column loading now reports failures instead of leaving an unhandled rejection.
 
 Validation: `npx tsc --noEmit --pretty false` passed; `npm run lint` exited 0 with six warnings (two raw image warnings and four unused symbols); `npm run build` passed and generated all 20 application routes. The build completed after confirming no process was listening on port 3000. Chrome and Edge are installed, but this repository has no browser automation package. Execution policy rejected both attempted headless Chrome launch methods with `blocked by policy`; no browser interaction result is claimed. Interactive browser verification remains outstanding.
+
+## Issue Editor Follow-up — 2026-12-20
+
+Connected the active Project Board Issue details dialog to the backend update contract. Users can edit the Issue summary and description; the UI submits only those supported fields to `PATCH /issues/:issueId`, validates the returned Issue identity and Project ownership before updating local state, and surfaces permission, not-found, validation, and network failures. The Issue status selector continues to use the dedicated `POST /issues/:issueId/transition` operation.
+
+Isolated persistence validation against `jira_e2e_codex_phase5r2_20261219`: an authorized fixture Issue update returned 200, `GET /issues/:issueId` returned the saved summary, and a second PATCH/GET restored and verified the original fixture summary. No non-test database was used.
+
+Validation: focused ESLint passed; full `npx tsc --noEmit --pretty false` passed; `npm run lint` exited 0 with the same six existing warnings; `npm run build` passed. Browser interaction remains unverified because execution policy blocks launching Chrome from this environment.
+
+## Issue Priority Editor Follow-up — 2026-12-20
+
+The Project Board now loads persisted Issue priorities from `GET /projects/:projectId/issue-priorities`, displays the selected priority in Issue details, and submits the selected same-Project priority ID with the existing `PATCH /issues/:issueId` update. The backend use case verifies the priority belongs to the Issue's Project. Assignee selection remains blocked: the Project API has add/update/remove member routes but no Project-member listing route. The Workspace member list cannot provide valid selector choices because membership in the Project is additionally required by Issue authorization. No unsupported or inferred assignee choices are shown; the dialog displays the current assignee ID when assigned.
+
+Validation for this slice: `npx tsc --noEmit --pretty false` passed, `npm run lint` exited 0 with six existing warnings, `npm run build` passed, and `git diff --check` passed. The issue priority list and update contract were verified in backend controller, DTO, and use-case source; a live priority mutation and browser interaction were not run. ISSUE-02 remains IN_PROGRESS because assignment requires a Project-member listing API, and new priority behavior still needs runtime verification.

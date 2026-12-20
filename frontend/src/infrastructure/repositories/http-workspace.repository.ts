@@ -13,22 +13,33 @@ export class HttpWorkspaceRepository implements WorkspaceRepository {
   constructor(private readonly http: HttpClient) {}
 
   async list(input: { offset: number; limit: number }): Promise<WorkspacePage> {
-    const response = await this.http.get<WorkspaceListApiResponse>("/workspaces", {
-      params: input,
-    });
+    const response = await this.http.get<WorkspaceListApiResponse>(
+      "/workspaces",
+      {
+        params: input,
+      },
+    );
+    const items = WorkspaceMapper.toDomainList(response);
     return {
-      items: response.items.map(WorkspaceMapper.toDomain),
+      items,
       total: response.total,
     };
   }
 
   async getById(workspaceId: string) {
-    const response = await this.http.get<WorkspaceApiResource>(`/workspaces/${workspaceId}`);
+    const response = await this.http.get<WorkspaceApiResource>(
+      `/workspaces/${workspaceId}`,
+    );
+
+    console.log(response);
     return WorkspaceMapper.toDomain(response);
   }
 
   async create(input: { name: string }) {
-    const response = await this.http.post<WorkspaceApiResource>("/workspaces", input);
+    const response = await this.http.post<WorkspaceApiResource>(
+      "/workspaces",
+      input,
+    );
     return WorkspaceMapper.toDomain(response);
   }
 
