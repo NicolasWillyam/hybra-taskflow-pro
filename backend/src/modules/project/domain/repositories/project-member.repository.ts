@@ -12,6 +12,11 @@ export interface ProjectMemberRepository {
 
   findByProject(projectId: string): Promise<ProjectMember[]>;
 
+  findPageByProject(input: { projectId: string; offset: number; limit: number }): Promise<{
+    items: ProjectMember[];
+    total: number;
+  }>;
+
   findByUser(userId: string): Promise<ProjectMember[]>;
 
   save(member: ProjectMember): Promise<ProjectMember>;

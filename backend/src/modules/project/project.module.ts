@@ -24,6 +24,7 @@ import { RestoreProjectUseCase } from './application/use-cases/restore-project.u
 import { AddProjectMemberUseCase } from './application/use-cases/add-project-member.use-case';
 import { UpdateProjectMemberUseCase } from './application/use-cases/update-project-member.use-case';
 import { RemoveProjectMemberUseCase } from './application/use-cases/remove-project-member.use-case';
+import { ListProjectMembersUseCase } from './application/use-cases/list-project-members.use-case';
 
 import { ProjectAuthorizationService } from './application/services/project-authorization.service';
 import { UsersModule } from '../user/infrastructure/persistence/users.module';
@@ -52,6 +53,7 @@ import { WorkspaceModule } from '../workspace/workspace.module';
     AddProjectMemberUseCase,
     UpdateProjectMemberUseCase,
     RemoveProjectMemberUseCase,
+    ListProjectMembersUseCase,
     ProjectAuthorizationService,
     ProjectKeyGeneratorService,
     {

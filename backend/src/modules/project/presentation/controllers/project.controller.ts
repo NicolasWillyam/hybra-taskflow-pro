@@ -27,6 +27,7 @@ import { RestoreProjectUseCase } from '../../application/use-cases/restore-proje
 import { AddProjectMemberUseCase } from '../../application/use-cases/add-project-member.use-case';
 import { UpdateProjectMemberUseCase } from '../../application/use-cases/update-project-member.use-case';
 import { RemoveProjectMemberUseCase } from '../../application/use-cases/remove-project-member.use-case';
+import { ListProjectMembersUseCase } from '../../application/use-cases/list-project-members.use-case';
 
 import { CreateProjectDto } from '../http/dtos/create-project.dto';
 import { UpdateProjectDto } from '../http/dtos/update-project.dto';
@@ -53,6 +54,7 @@ export class ProjectController {
     private readonly addProjectMemberUseCase: AddProjectMemberUseCase,
     private readonly updateProjectMemberUseCase: UpdateProjectMemberUseCase,
     private readonly removeProjectMemberUseCase: RemoveProjectMemberUseCase,
+    private readonly listProjectMembersUseCase: ListProjectMembersUseCase,
     private readonly projectAuthorization: ProjectAuthorizationService,
   ) {}
 
@@ -98,6 +100,22 @@ export class ProjectController {
     const { project } = await this.getProjectByIdUseCase.execute(id);
 
     return ProjectResponse.fromDomain(project);
+  }
+
+  @Get(':id/members')
+  @RequirePermission('projects.read')
+  async listMembers(
+    @Param('id', ParseUUIDPipe) projectId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('offset') offset = '0',
+    @Query('limit') limit = '20',
+  ) {
+    return this.listProjectMembersUseCase.execute({
+      projectId,
+      userId: user.userId,
+      offset: Math.max(0, Number(offset) || 0),
+      limit: Math.min(100, Math.max(1, Number(limit) || 20)),
+    });
   }
 
   @Patch(':id')

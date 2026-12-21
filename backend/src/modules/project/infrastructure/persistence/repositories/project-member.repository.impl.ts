@@ -35,6 +35,19 @@ export class ProjectMemberRepositoryImpl implements ProjectMemberRepository {
     return entities.map(ProjectMemberMapper.toDomain);
   }
 
+  async findPageByProject(input: { projectId: string; offset: number; limit: number }): Promise<{
+    items: ProjectMember[];
+    total: number;
+  }> {
+    const [entities, total] = await this.repository.findAndCount({
+      where: { projectId: input.projectId },
+      order: { createdAt: 'ASC' },
+      skip: input.offset,
+      take: input.limit,
+    });
+    return { items: entities.map(ProjectMemberMapper.toDomain), total };
+  }
+
   async findByUser(userId: string): Promise<ProjectMember[]> {
     const entities = await this.repository.find({
       where: { userId },

@@ -60,6 +60,10 @@ import { RemoveWorkspaceMemberUseCase } from './application/use-cases/remove-wor
         ),
     },
   ],
-  exports: [WORKSPACE_REPOSITORY, WORKSPACE_MEMBER_REPOSITORY],
+  exports: [
+    WORKSPACE_REPOSITORY,
+    WORKSPACE_MEMBER_REPOSITORY,
+    CreateWorkspaceUseCase,
+  ],
 })
 export class WorkspaceModule {}

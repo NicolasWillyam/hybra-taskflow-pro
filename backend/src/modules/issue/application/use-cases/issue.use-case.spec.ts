@@ -40,4 +40,51 @@ describe('IssueUseCase', () => {
     await expect(useCase.create({ projectId: 'project-id', userId: 'user-id', reporterId: 'other-user', summary: 'Forged reporter' })).rejects.toThrow('forbidden');
     expect(repository.createIssue).not.toHaveBeenCalled();
   });
+
+  it('rejects assigning an Issue to a user who is not a member of its Project', async () => {
+    const issue = {
+      getProjectId: () => 'project-id',
+      getIssueTypeId: () => 'task-type',
+      getStatusId: () => 'todo',
+      getStatusCategory: () => IssueStatusCategory.TO_DO,
+      getPriorityId: () => 'medium',
+      getParentIssueId: () => null,
+      getId: () => 'issue-id',
+      update: jest.fn(),
+    };
+    repository.getIssue = jest.fn().mockResolvedValue(issue);
+    repository.findType.mockResolvedValue({ id: 'task-type', isSubtask: false });
+    repository.findPriority = jest.fn().mockResolvedValue({ id: 'medium' });
+    repository.saveIssue = jest.fn();
+    authorization.assertMember.mockRejectedValueOnce(new Error('assignee is not a Project member'));
+
+    await expect(useCase.update({ id: 'issue-id', userId: 'actor-id', assigneeId: 'foreign-user' }))
+      .rejects.toThrow('assignee is not a Project member');
+    expect(authorization.assertCanEdit).toHaveBeenCalledWith('project-id', 'actor-id');
+    expect(authorization.assertMember).toHaveBeenCalledWith('project-id', 'foreign-user');
+    expect(repository.saveIssue).not.toHaveBeenCalled();
+  });
+
+  it('allows clearing an Issue assignee without treating null as a member ID', async () => {
+    const issue = {
+      getProjectId: () => 'project-id',
+      getIssueTypeId: () => 'task-type',
+      getStatusId: () => 'todo',
+      getStatusCategory: () => IssueStatusCategory.TO_DO,
+      getPriorityId: () => 'medium',
+      getParentIssueId: () => null,
+      getId: () => 'issue-id',
+      update: jest.fn(),
+    };
+    repository.getIssue = jest.fn().mockResolvedValue(issue);
+    repository.findType.mockResolvedValue({ id: 'task-type', isSubtask: false });
+    repository.findPriority = jest.fn().mockResolvedValue({ id: 'medium' });
+    repository.saveIssue = jest.fn().mockResolvedValue(issue);
+
+    await useCase.update({ id: 'issue-id', userId: 'actor-id', assigneeId: null });
+
+    expect(issue.update).toHaveBeenCalledWith(expect.objectContaining({ assigneeId: null }), 'actor-id');
+    expect(authorization.assertMember).not.toHaveBeenCalled();
+    expect(repository.saveIssue).toHaveBeenCalledWith(issue);
+  });
 });

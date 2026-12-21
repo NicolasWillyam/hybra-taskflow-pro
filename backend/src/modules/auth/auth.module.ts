@@ -79,6 +79,7 @@ import { OtpHasherService } from './infrastructure/crypto/otp-hasher.service';
 import { REGISTRATION_CHALLENGE_REPOSITORY } from './domain/repositories/registration-challenge.repository';
 import { RegistrationChallengeRepositoryImpl } from './infrastructure/persistence/repositories/registration-challenge.repository.impl';
 import { RegistrationChallengeOrmEntity } from './infrastructure/persistence/entities/registration-challenge.orm-entity';
+import { WorkspaceModule } from '../workspace/workspace.module';
 
 @Module({
   imports: [
@@ -86,6 +87,7 @@ import { RegistrationChallengeOrmEntity } from './infrastructure/persistence/ent
     forwardRef(() => AuditLogModule),
     forwardRef(() => AuthorizationModule),
     SharedModule,
+    WorkspaceModule,
 
     TypeOrmModule.forFeature([
       DeviceOrmEntity,
