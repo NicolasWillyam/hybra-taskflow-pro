@@ -9,6 +9,9 @@ import {
   Post,
   Query,
   UseGuards,
+  HttpException,
+  InternalServerErrorException,
+  Logger,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../auth/presentation/http/guards/jwt-auth-guard';
@@ -34,6 +37,7 @@ import { WorkspaceResponseDto } from '../dto/workspace-response.dto';
 @ApiTags('Workspaces')
 @ApiBearerAuth()
 export class WorkspaceController {
+  private readonly logger = new Logger(WorkspaceController.name);
   constructor(
     private readonly createWorkspace: CreateWorkspaceUseCase,
     private readonly listMyWorkspaces: ListMyWorkspacesUseCase,
@@ -51,10 +55,12 @@ export class WorkspaceController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateWorkspaceDto,
   ) {
-    return this.createWorkspace.execute({
-      userId: user.userId,
-      name: dto.name,
-    }).then(WorkspaceResponseDto.fromDomain);
+    return this.createWorkspace
+      .execute({
+        userId: user.userId,
+        name: dto.name,
+      })
+      .then(WorkspaceResponseDto.fromDomain);
   }
 
   @Get()
@@ -63,14 +69,16 @@ export class WorkspaceController {
     @Query('offset') offset = '0',
     @Query('limit') limit = '20',
   ) {
-    return this.listMyWorkspaces.execute({
-      userId: user.userId,
-      offset: Math.max(0, Number(offset) || 0),
-      limit: Math.min(100, Math.max(1, Number(limit) || 20)),
-    }).then((result) => ({
-      ...result,
-      items: result.items.map(WorkspaceResponseDto.fromDomain),
-    }));
+    return this.listMyWorkspaces
+      .execute({
+        userId: user.userId,
+        offset: Math.max(0, Number(offset) || 0),
+        limit: Math.min(100, Math.max(1, Number(limit) || 20)),
+      })
+      .then((result) => ({
+        ...result,
+        items: result.items.map(WorkspaceResponseDto.fromDomain),
+      }));
   }
 
   @Get(':id')
@@ -78,23 +86,42 @@ export class WorkspaceController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') workspaceId: string,
   ) {
-    return this.getWorkspaceById.execute({
-      workspaceId,
-      userId: user.userId,
-    }).then(WorkspaceResponseDto.fromDomain);
+    return this.getWorkspaceById
+      .execute({
+        workspaceId,
+        userId: user.userId,
+      })
+      .then(WorkspaceResponseDto.fromDomain);
   }
 
   @Patch(':id')
-  update(
+  async update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') workspaceId: string,
     @Body() dto: UpdateWorkspaceDto,
   ) {
-    return this.updateWorkspace.execute({
-      workspaceId,
-      userId: user.userId,
-      name: dto.name,
-    }).then(WorkspaceResponseDto.fromDomain);
+    console.log('HIT PATCH /workspaces/:id', { workspaceId, dto });
+    try {
+      const workspace = await this.updateWorkspace.execute({
+        workspaceId,
+        userId: user.userId,
+        name: dto.name,
+        slug: dto.slug,
+        // billingCountry: dto.billingCountry,
+        // logoUrl: dto.logoUrl,
+      });
+      return WorkspaceResponseDto.fromDomain(workspace);
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+
+      this.logger.error(
+        `PATCH /workspaces/${workspaceId} failed`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw new InternalServerErrorException('Failed to update workspace');
+    }
   }
 
   @Post(':id/archive')
@@ -102,10 +129,12 @@ export class WorkspaceController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') workspaceId: string,
   ) {
-    return this.archiveWorkspace.execute({
-      workspaceId,
-      userId: user.userId,
-    }).then(WorkspaceResponseDto.fromDomain);
+    return this.archiveWorkspace
+      .execute({
+        workspaceId,
+        userId: user.userId,
+      })
+      .then(WorkspaceResponseDto.fromDomain);
   }
 
   @Get(':id/members')

@@ -6,6 +6,8 @@ import { dirname, resolve } from 'node:path';
 
 import { EmailProvider } from '../../application/ports/email-provider.port';
 
+const TEST_RECIPIENT = 'hoangcoder24@gmail.com';
+
 @Injectable()
 export class ResendEmailProvider implements EmailProvider {
   private readonly resend?: Resend;
@@ -37,9 +39,10 @@ export class ResendEmailProvider implements EmailProvider {
 
     const { error } = await this.getResend().emails.send({
       from: this.from,
-      to: [input.email],
-      subject: 'Verify your email address',
+      to: [TEST_RECIPIENT],
+      subject: `[TEST → ${input.email}] Verify your email address`,
       html: `
+        <p style="color:#6b7280;font-size:12px;">Original recipient: <strong>${input.email}</strong></p>
         <h2>Verify your email</h2>
         <p>Thanks for creating your HYBRA account.</p>
         <p>Please click the button below to verify your email address.</p>
@@ -93,9 +96,10 @@ export class ResendEmailProvider implements EmailProvider {
 
     const { error } = await this.getResend().emails.send({
       from: this.from,
-      to: [input.email],
-      subject: 'Reset your password',
+      to: [TEST_RECIPIENT],
+      subject: `[TEST → ${input.email}] Reset your password`,
       html: `
+        <p style="color:#6b7280;font-size:12px;">Original recipient: <strong>${input.email}</strong></p>
         <h2>Password reset</h2>
         <p>We received a request to reset your HYBRA password.</p>
         <p>Click the button below to choose a new password.</p>
@@ -137,10 +141,11 @@ export class ResendEmailProvider implements EmailProvider {
 
     const { error } = await this.getResend().emails.send({
       from: this.from,
-      to: email,
-      subject: 'Verify your email address',
+      to: [TEST_RECIPIENT],
+      subject: `[TEST → ${email}] Verify your email address`,
       html: `
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto;">
+        <p style="color:#6b7280;font-size:12px;">Original recipient: <strong>${email}</strong></p>
         <h2>Verify your email</h2>
         <p>Use the following code to complete your registration:</p>
         <div style="
@@ -167,7 +172,9 @@ export class ResendEmailProvider implements EmailProvider {
 
   private getResend(): Resend {
     if (!this.resend) {
-      throw new Error('Email delivery is unavailable in local E2E outbox mode.');
+      throw new Error(
+        'Email delivery is unavailable in local E2E outbox mode.',
+      );
     }
     return this.resend;
   }

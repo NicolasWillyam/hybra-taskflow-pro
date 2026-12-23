@@ -32,12 +32,16 @@ import { AuthModule } from '../auth/auth.module';
 import { AuthorizationModule } from '../authorization/infrastructure/authorization.module';
 import { ProjectKeyGeneratorService } from './application/services/project-key-generator.service';
 import { WorkspaceModule } from '../workspace/workspace.module';
+import { BoardModule } from '../board/board.module';
+import { WORKFLOW_STATUS_RESOLVER } from '../board/application/ports/workflow-status-resolver.port';
+import { TypeOrmWorkflowStatusResolver } from '../board/infrastructure/persistence/resolvers/typeorm-workflow-status.resolver';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([ProjectOrmEntity, ProjectMemberOrmEntity]),
     forwardRef(() => AuthModule),
     forwardRef(() => AuthorizationModule),
+    forwardRef(() => BoardModule),
     UsersModule,
     WorkspaceModule,
     SharedModule,
@@ -69,6 +73,12 @@ import { WorkspaceModule } from '../workspace/workspace.module';
         new ProjectMemberRepositoryImpl(
           dataSource.getRepository(ProjectMemberOrmEntity),
         ),
+    },
+    {
+      provide: WORKFLOW_STATUS_RESOLVER,
+      inject: [DataSource],
+      useFactory: (dataSource: DataSource) =>
+        new TypeOrmWorkflowStatusResolver(dataSource),
     },
   ],
   exports: [

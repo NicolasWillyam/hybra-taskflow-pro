@@ -95,7 +95,10 @@ export class ProjectController {
 
   @Get(':id')
   @RequirePermission('projects.read')
-  async findById(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
+  async findById(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     await this.projectAuthorization.assertMember(id, user.userId);
     const { project } = await this.getProjectByIdUseCase.execute(id);
 
@@ -133,7 +136,10 @@ export class ProjectController {
 
   @Post(':id/archive')
   @RequirePermission('projects.update')
-  async archive(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
+  async archive(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     await this.projectAuthorization.assertAdmin(id, user.userId);
     await this.archiveProjectUseCase.execute(id);
 
@@ -142,7 +148,10 @@ export class ProjectController {
 
   @Post(':id/restore')
   @RequirePermission('projects.update')
-  async restore(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
+  async restore(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     await this.projectAuthorization.assertAdmin(id, user.userId, true);
     const { project } = await this.restoreProjectUseCase.execute(id);
 

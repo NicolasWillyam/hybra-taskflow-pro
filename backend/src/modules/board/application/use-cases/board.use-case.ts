@@ -1,8 +1,19 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { ID_GENERATOR, type IdGenerator } from '../../../../shared/application/ports/id-generator.port';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ID_GENERATOR,
+  type IdGenerator,
+} from '../../../../shared/application/ports/id-generator.port';
 import { ProjectAuthorizationService } from '../../../project/application/services/project-authorization.service';
 import { Board } from '../../domain/entities/board.entity';
-import { BOARD_REPOSITORY, type BoardRepository } from '../../domain/repositories/board.repository';
+import {
+  BOARD_REPOSITORY,
+  type BoardRepository,
+} from '../../domain/repositories/board.repository';
 import { BoardType } from '../../domain/enums/board-type.enum';
 
 @Injectable()
@@ -13,9 +24,26 @@ export class BoardUseCase {
     @Inject(ID_GENERATOR) private readonly ids: IdGenerator,
   ) {}
 
-  async create(input: { projectId: string; userId: string; name: string; description?: string; type: BoardType; isDefault?: boolean }) {
+  async create(input: {
+    projectId: string;
+    userId: string;
+    name: string;
+    description?: string;
+    type: BoardType;
+    isDefault?: boolean;
+  }) {
     await this.authorization.assertAdmin(input.projectId, input.userId);
-    return this.boards.saveBoard(Board.create({ id: this.ids.generate(), projectId: input.projectId, name: input.name.trim(), description: input.description, type: input.type, isDefault: input.isDefault ?? false, createdBy: input.userId }));
+    return this.boards.saveBoard(
+      Board.create({
+        id: this.ids.generate(),
+        projectId: input.projectId,
+        name: input.name.trim(),
+        description: input.description,
+        type: input.type,
+        isDefault: input.isDefault ?? false,
+        createdBy: input.userId,
+      }),
+    );
   }
   async list(input: { projectId: string; userId: string }) {
     await this.authorization.assertMember(input.projectId, input.userId);
@@ -26,7 +54,13 @@ export class BoardUseCase {
     await this.authorization.assertMember(board.getProjectId(), input.userId);
     return board;
   }
-  async update(input: { boardId: string; userId: string; name?: string; description?: string | null; isDefault?: boolean }) {
+  async update(input: {
+    boardId: string;
+    userId: string;
+    name?: string;
+    description?: string | null;
+    isDefault?: boolean;
+  }) {
     const board = await this.getBoard(input.boardId);
     await this.authorization.assertAdmin(board.getProjectId(), input.userId);
     board.update(input);
@@ -35,8 +69,12 @@ export class BoardUseCase {
   async delete(input: { boardId: string; userId: string }): Promise<void> {
     const board = await this.getBoard(input.boardId);
     await this.authorization.assertAdmin(board.getProjectId(), input.userId);
-    try { await this.boards.deleteBoard(board.getId()); }
-    catch (error) { if (error instanceof ConflictException) throw error; throw error; }
+    try {
+      await this.boards.deleteBoard(board.getId());
+    } catch (error) {
+      if (error instanceof ConflictException) throw error;
+      throw error;
+    }
   }
   async assertBoardAdmin(boardId: string, userId: string) {
     const board = await this.getBoard(boardId);

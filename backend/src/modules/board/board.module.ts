@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
@@ -25,9 +25,10 @@ import { AuthModule } from '../auth/auth.module';
       BoardColumnOrmEntity,
       BoardFilterOrmEntity,
     ]),
+    forwardRef(() => ProjectModule),
     SharedModule,
     AuthModule,
-    ProjectModule,
+    // ProjectModule,
     AuthorizationModule,
   ],
   controllers: [BoardController],
