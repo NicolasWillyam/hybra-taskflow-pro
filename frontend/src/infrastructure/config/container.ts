@@ -110,6 +110,12 @@ export const container = {
     login: new LoginUseCase(authRepository),
     logout: new LogoutUseCase(authRepository),
     getCurrentUser: new GetCurrentUserUseCase(authRepository),
+    listUsers: (params?: { page?: number; limit?: number; search?: string }) =>
+      userRepository.getUsers({
+        page: params?.page ?? 1,
+        limit: params?.limit ?? 100,
+        search: params?.search,
+      }),
     listAssignees: new ListAssigneesUseCase(userRepository),
     updateProfile: new UpdateProfileUseCase(userRepository),
     checkPermission: new CheckPermissionUseCase(),

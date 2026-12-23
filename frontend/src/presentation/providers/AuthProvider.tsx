@@ -29,7 +29,7 @@ export interface AuthContextValue {
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
-const PUBLIC_AUTH_ROUTES = ["/login", "/register", "/forgot-password"];
+const PUBLIC_AUTH_ROUTES = ["/login", "/register", "/forgot-password", "/"];
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -111,7 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!active) return;
         setUser(currentUser);
         setIsAuthenticated(true);
-        if (isAuthPageRef.current) router.replace("/works");
+        // if (isAuthPageRef.current) router.replace("/works");
       } catch {
         if (!active) return;
         tokenStorage.clear();
@@ -139,6 +139,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
 export function useAuthContext() {
   const context = useContext(AuthContext);
-  if (!context) throw new Error("useAuthContext must be used inside AuthProvider");
+  if (!context)
+    throw new Error("useAuthContext must be used inside AuthProvider");
   return context;
 }

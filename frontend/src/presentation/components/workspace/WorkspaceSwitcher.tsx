@@ -22,7 +22,11 @@ export function WorkspaceSwitcher() {
           className="min-w-0 max-w-36 bg-transparent font-medium outline-none disabled:cursor-not-allowed disabled:text-slate-400"
         >
           <option value="">
-            {isLoading ? "Loading workspaces..." : error ? "Workspaces unavailable" : "No workspace"}
+            {isLoading
+              ? "Loading workspaces..."
+              : error
+                ? "Workspaces unavailable"
+                : "No workspace"}
           </option>
           {activeWorkspaces.map((workspace) => (
             <option key={workspace.id} value={workspace.id}>
@@ -31,13 +35,6 @@ export function WorkspaceSwitcher() {
           ))}
         </select>
       </label>
-      <span
-        id="workspace-project-scope-note"
-        className="ml-2 whitespace-nowrap text-[10px] text-amber-700"
-        title="The backend project API does not support workspace-scoped listing or creation."
-      >
-        Projects unscoped
-      </span>
     </div>
   );
 }

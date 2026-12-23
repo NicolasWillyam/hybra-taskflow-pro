@@ -1,4 +1,4 @@
-import { IssuePriorityOption } from "@/presentation/components/board/issue-detail/issue-detail.types";
+import { IssuePriorityOption } from "@/presentation/components/issue-detail/issue-detail.types";
 import {
   ArrowDown,
   ArrowUp,

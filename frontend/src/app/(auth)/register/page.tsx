@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { container } from "@/infrastructure/config/container";
 import { AccountDetailsStep } from "@/presentation/components/onboarding/AccountDetailsStep";
 import { OtpVerificationStep } from "@/presentation/components/onboarding/OtpVerificationStep";
 import { SignupFormView } from "@/presentation/components/onboarding/SignupFormView";
@@ -30,6 +31,7 @@ export default function RegisterPage() {
     return (
       <OtpVerificationStep
         email={email}
+        onBack={() => setStep("email")}
         onVerify={(_code, ticket) => {
           setRegistrationTicket(ticket);
           setStep("details");
@@ -42,8 +44,17 @@ export default function RegisterPage() {
     <AccountDetailsStep
       email={email}
       registrationTicket={registrationTicket}
-      onComplete={() => {
-        router.replace("/login");
+      onBack={() => setStep("otp")}
+      onComplete={async ({ password }) => {
+        try {
+          await container.repositories.auth.login({
+            email: email.trim(),
+            password,
+          });
+          router.replace("/onboarding");
+        } catch {
+          router.replace("/login");
+        }
       }}
     />
   );

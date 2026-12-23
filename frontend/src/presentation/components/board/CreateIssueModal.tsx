@@ -19,13 +19,13 @@ import {
   getJiraUserTitle,
   JiraUserPicker,
   type JiraPickerUser,
-} from "../board/issue-detail/JiraUserPicker";
+} from "../issue-detail/JiraUserPicker";
 import {
   getStatusBadgeClass,
   getUserInitials,
   type IssueDetailData,
   type IssuePriorityOption,
-} from "../board/issue-detail/issue-detail.types";
+} from "../issue-detail/issue-detail.types";
 import { JiraDateTimePicker } from "../ui/DateTimePicker";
 import { IssueTypeIcon, PriorityIcon } from "@/shared/helpers/IssueTypeIcon";
 import { getJiraStatusBadgeClass } from "@/shared/helpers/getStatusBadgeClass";

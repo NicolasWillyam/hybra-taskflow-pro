@@ -19,7 +19,7 @@ export function HeroSection() {
           <span className="font-extrabold">Great outcomes</span>{" "}
           <span className="font-normal">start with </span>
           <span className="relative inline-block font-normal">
-            H-Pro
+            HYBRA
             <svg
               viewBox="0 0 120 14"
               fill="none"
@@ -46,7 +46,7 @@ export function HeroSection() {
             asChild
             className="h-11 rounded-full px-6 text-sm font-semibold"
           >
-            <Link href="/onboarding">Get H-Pro free</Link>
+            <Link href="/register">Get HYBRA free</Link>
           </Button>
         </div>
 

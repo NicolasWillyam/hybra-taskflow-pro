@@ -19,7 +19,7 @@ export function LandingNavbar() {
         <Link
           href="/"
           className="flex h-full w-14 items-center justify-center bg-[#0c66e4] text-white"
-          aria-label="H-Pro Home"
+          aria-label="HYBRA Home"
         >
           <Layers className="h-5 w-5 stroke-[2.5]" />
         </Link>
@@ -29,7 +29,7 @@ export function LandingNavbar() {
             <Layers className="h-3.5 w-3.5 stroke-[2.5]" />
           </span>
           <span className="text-base font-bold tracking-tight text-[#172b4d]">
-            H-Pro
+            HYBRA
           </span>
         </Link>
 

@@ -5,28 +5,43 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
+  BarChart3,
   Bell,
   Building2,
+  Calendar,
   ChevronDown,
+  FileSpreadsheet,
+  FileText,
+  FolderKanban,
+  GanttChartSquare,
+  GitPullRequestDraft,
   HelpCircle,
+  Kanban,
   KeyRound,
   LayoutGrid,
+  List,
+  ListTodo,
   LogOut,
   MessageSquarePlus,
   PanelLeftClose,
   PanelLeftOpen,
+  Paperclip,
   Plus,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
   User as UserIcon,
+  Users,
   X,
 } from "lucide-react";
 import { useAuth } from "@/presentation/hooks/useAuth";
 import { PageSpinner } from "@/presentation/components/ui/PageSpinner";
 import { WorkspaceSwitcher } from "@/presentation/components/workspace/WorkspaceSwitcher";
-import { WorkspaceProvider, useWorkspaceContext } from "@/presentation/providers/WorkspaceProvider";
+import {
+  WorkspaceProvider,
+  useWorkspaceContext,
+} from "@/presentation/providers/WorkspaceProvider";
 import { APP_ROUTES } from "@/shared/constants/routes";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,6 +73,45 @@ const NAV_ITEMS = [
   { label: "All projects", href: APP_ROUTES.PROJECTS },
 ] as const;
 
+export const TABS = [
+  { name: "Summary", slug: "summary", icon: BarChart3 },
+  { name: "People", slug: "people", icon: Users },
+  { name: "Board", slug: "board", icon: Kanban },
+  { name: "List", slug: "list", icon: List },
+  { name: "Calendar", slug: "calendar", icon: Calendar },
+  { name: "Timeline", slug: "timeline", icon: GanttChartSquare },
+  { name: "Approvals", slug: "approvals", icon: GitPullRequestDraft },
+  { name: "Forms", slug: "forms", icon: FileSpreadsheet },
+  { name: "Pages", slug: "pages", icon: FileText },
+  { name: "Attachments", slug: "attachments", icon: Paperclip },
+  { name: "Issues", slug: "issues", icon: ListTodo },
+] as const;
+
+function extractProjectContext(pathname: string | null): {
+  projectId: string;
+  basePath: string;
+} | null {
+  if (!pathname) return null;
+
+  const wsMatch = pathname.match(/^(\/w\/[^/]+\/projects)\/([^/]+)/);
+  if (wsMatch) {
+    return {
+      basePath: wsMatch[1],
+      projectId: decodeURIComponent(wsMatch[2]),
+    };
+  }
+
+  const directMatch = pathname.match(/^(\/projects)\/([^/]+)/);
+  if (directMatch) {
+    return {
+      basePath: directMatch[1],
+      projectId: decodeURIComponent(directMatch[2]),
+    };
+  }
+
+  return null;
+}
+
 function getInitials(name: string, email?: string): string {
   const source = name.trim() || email?.split("@")[0] || "U";
   const parts = source.split(/\s+/).filter(Boolean);
@@ -73,7 +127,8 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) return <PageSpinner fullScreen label="Restoring your session..." />;
+  if (isLoading)
+    return <PageSpinner fullScreen label="Restoring your session..." />;
   if (!isAuthenticated) return null;
 
   return (
@@ -94,6 +149,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [feedbackSent, setFeedbackSent] = useState(false);
+
+  const projectCtx = useMemo(() => extractProjectContext(pathname), [pathname]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -119,7 +176,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const displayName = authUser?.fullName || authUser?.email.split("@")[0] || "Member";
+  const displayName =
+    authUser?.fullName || authUser?.email.split("@")[0] || "Member";
   const email = authUser?.email ?? "";
   const avatarSrc = authUser?.avatarUrl;
   const initials = useMemo(
@@ -143,6 +201,11 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     setFeedbackSent(true);
     window.setTimeout(() => setFeedbackSent(false), 2500);
   };
+
+  const activeWorkspaces = useMemo(
+    () => workspaces.filter((workspace) => workspace.status === "ACTIVE"),
+    [workspaces],
+  );
 
   return (
     <TooltipProvider delay={150}>
@@ -229,14 +292,17 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                           render={<Link href={href}>Open {label}</Link>}
                         />
                         {label === "Workspaces"
-                          ? workspaces
-                              .filter((workspace) => workspace.status === "ACTIVE")
+                          ? activeWorkspaces
                               .slice(0, 5)
                               .map((workspace) => (
                                 <DropdownMenuItem
                                   key={workspace.id}
                                   render={
-                                    <Link href={APP_ROUTES.WORKSPACE_DETAIL(workspace.id)}>
+                                    <Link
+                                      href={APP_ROUTES.WORKSPACE_DETAIL(
+                                        workspace.id,
+                                      )}
+                                    >
                                       {workspace.name}
                                     </Link>
                                   }
@@ -246,8 +312,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                           render={
-                            <Link href={label === "Workspaces" ? APP_ROUTES.WORKSPACES : href}>
-                              {label === "Workspaces" ? "View all workspaces" : `Open ${label}`}
+                            <Link
+                              href={
+                                label === "Workspaces"
+                                  ? APP_ROUTES.WORKSPACES
+                                  : href
+                              }
+                            >
+                              {label === "Workspaces"
+                                ? "View all workspaces"
+                                : `Open ${label}`}
                             </Link>
                           }
                         />
@@ -276,7 +350,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     render={
-                      <Link href={APP_ROUTES.WORKSPACE_CREATE}>New Personal Workspace</Link>
+                      <Link href={APP_ROUTES.WORKSPACE_CREATE}>
+                        New Personal Workspace
+                      </Link>
                     }
                   />
                   <DropdownMenuItem disabled>
@@ -288,7 +364,6 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
-
             <div className="relative hidden w-44 md:block lg:w-56">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <Input
@@ -540,117 +615,281 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           <aside
             className={cn(
               "group/sidebar relative flex shrink-0 flex-col justify-between border-r border-border bg-canvas-subtle transition-all duration-200 ease-in-out",
-              sidebarOpen ? "w-60" : "w-0 overflow-hidden border-r-0",
+              sidebarOpen ? "w-60" : "w-12",
             )}
           >
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex items-center justify-between px-4 pt-5 pb-2">
-                <span className="text-base font-semibold tracking-tight text-slate-900">
-                  Workspaces
-                </span>
-                <div className="flex items-center gap-1">
+            {sidebarOpen ? (
+              <>
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <div className="flex items-center justify-between px-4 pt-5 pb-2">
+                    <span className="text-base font-semibold tracking-tight text-slate-900">
+                      Workspaces
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Link
+                              href={APP_ROUTES.WORKSPACE_CREATE}
+                              aria-label="Create Personal Workspace"
+                              className={cn(
+                                buttonVariants({
+                                  variant: "ghost",
+                                  size: "icon",
+                                }),
+                                "h-7 w-7 rounded-md text-slate-600 hover:bg-slate-200/70",
+                              )}
+                            />
+                          }
+                        >
+                          <Plus className="h-4 w-4" />
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          Create Personal Workspace
+                        </TooltipContent>
+                      </Tooltip>
+
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Collapse sidebar"
+                              onClick={() => setSidebarOpen(false)}
+                              className="h-7 w-7 rounded-md text-slate-500 opacity-0 transition-opacity group-hover/sidebar:opacity-100 hover:bg-slate-200/70"
+                            />
+                          }
+                        >
+                          <PanelLeftClose className="h-4 w-4" />
+                        </TooltipTrigger>
+                        <TooltipContent>Collapse sidebar</TooltipContent>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="px-4 pt-2 pb-1.5">
+                    <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+                      Accessible workspaces
+                    </span>
+                  </div>
+
+                  <ScrollArea className="flex-1 px-2">
+                    <div className="space-y-0.5">
+                      {activeWorkspaces.map((workspace) => {
+                        const isActive = pathname?.includes(
+                          `/workspaces/${workspace.id}`,
+                        );
+                        return (
+                          <Link
+                            key={workspace.id}
+                            href={APP_ROUTES.WORKSPACE_DETAIL(workspace.id)}
+                            className={cn(
+                              "flex items-center gap-2.5 rounded-[4px] px-2.5 py-2 text-[13px] font-medium transition-all duration-150",
+                              isActive
+                                ? "bg-brand-subtle font-semibold text-brand"
+                                : "text-slate-700 hover:bg-slate-200/60 hover:text-slate-900",
+                            )}
+                          >
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] bg-blue-100 text-blue-700">
+                              <Building2 className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="truncate">{workspace.name}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+
+                    <Link
+                      href={APP_ROUTES.WORKSPACES}
+                      className="mt-2 flex items-center gap-2 rounded-[4px] px-2.5 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-200/60 hover:text-slate-900"
+                    >
+                      Manage workspaces
+                    </Link>
+
+                    {projectCtx && (
+                      <div className="mt-4 border-t border-slate-200/80 pt-3 pb-3">
+                        <div className="mb-1.5 flex items-center gap-1.5 px-2">
+                          <FolderKanban className="h-3.5 w-3.5 text-slate-500" />
+                          <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+                            Project views
+                          </span>
+                        </div>
+
+                        <nav aria-label="Project tabs" className="space-y-0.5">
+                          {TABS.map(({ name, slug, icon: Icon }) => {
+                            const href = `${projectCtx.basePath}/${encodeURIComponent(
+                              projectCtx.projectId,
+                            )}/${slug}`;
+                            const isActive =
+                              pathname === href ||
+                              pathname?.startsWith(`${href}/`);
+
+                            return (
+                              <Link
+                                key={name}
+                                href={href}
+                                className={cn(
+                                  "flex items-center gap-2.5 rounded-[4px] px-2.5 py-1.5 text-[13px] font-medium transition-all duration-150",
+                                  isActive
+                                    ? "bg-brand-subtle font-semibold text-brand"
+                                    : "text-slate-700 hover:bg-slate-200/60 hover:text-slate-900",
+                                )}
+                              >
+                                <Icon
+                                  className={cn(
+                                    "h-4 w-4 shrink-0",
+                                    isActive ? "text-brand" : "text-slate-500",
+                                  )}
+                                />
+                                <span className="truncate">{name}</span>
+                              </Link>
+                            );
+                          })}
+                        </nav>
+                      </div>
+                    )}
+                  </ScrollArea>
+                </div>
+
+                <div className="border-t border-slate-200/80 p-4 text-center">
+                  <p className="text-xs text-slate-500">
+                    {activeWorkspace
+                      ? `Active workspace: ${activeWorkspace.name}`
+                      : "No active workspace"}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleFeedbackClick}
+                    className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900"
+                  >
+                    <MessageSquarePlus className="h-3.5 w-3.5" />
+                    {feedbackSent
+                      ? "Thanks for your feedback!"
+                      : "Give feedback"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex min-h-0 flex-1 flex-col items-center py-2.5">
                   <Tooltip>
                     <TooltipTrigger
                       render={
-                        <Link
-                          href={APP_ROUTES.WORKSPACE_CREATE}
-                          aria-label="Create Personal Workspace"
-                          className={cn(
-                            buttonVariants({ variant: "ghost", size: "icon" }),
-                            "h-7 w-7 rounded-md text-slate-600 hover:bg-slate-200/70",
-                          )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Expand sidebar"
+                          onClick={() => setSidebarOpen(true)}
+                          className="h-8 w-8 rounded-md text-slate-600 hover:bg-slate-200/70 hover:text-slate-900"
                         />
                       }
                     >
-                      <Plus className="h-4 w-4" />
+                      <PanelLeftOpen className="h-4 w-4" />
                     </TooltipTrigger>
-                    <TooltipContent>Create Personal Workspace</TooltipContent>
+                    <TooltipContent side="right">Expand sidebar</TooltipContent>
                   </Tooltip>
 
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setSidebarOpen(false)}
-                    className="h-7 w-7 rounded-md text-slate-500 opacity-0 transition-opacity group-hover/sidebar:opacity-100 hover:bg-slate-200/70"
-                  >
-                    <PanelLeftClose className="h-4 w-4" />
-                  </Button>
+                  <ScrollArea className="mt-2 w-full flex-1 px-1.5">
+                    <div className="flex flex-col items-center gap-1">
+                      {activeWorkspaces.map((workspace) => {
+                        const isActive = pathname?.includes(
+                          `/workspaces/${workspace.id}`,
+                        );
+                        return (
+                          <Tooltip key={workspace.id}>
+                            <TooltipTrigger
+                              render={
+                                <Link
+                                  href={APP_ROUTES.WORKSPACE_DETAIL(
+                                    workspace.id,
+                                  )}
+                                  aria-label={workspace.name}
+                                  className={cn(
+                                    "flex h-8 w-8 items-center justify-center rounded-[4px] transition-colors",
+                                    isActive
+                                      ? "bg-brand-subtle text-brand"
+                                      : "text-slate-600 hover:bg-slate-200/70 hover:text-slate-900",
+                                  )}
+                                />
+                              }
+                            >
+                              <Building2 className="h-4 w-4" />
+                            </TooltipTrigger>
+                            <TooltipContent side="right">
+                              {workspace.name}
+                            </TooltipContent>
+                          </Tooltip>
+                        );
+                      })}
+
+                      {projectCtx && (
+                        <>
+                          <div className="my-1.5 h-px w-6 bg-slate-200" />
+                          {TABS.map(({ name, slug, icon: Icon }) => {
+                            const href = `${projectCtx.basePath}/${encodeURIComponent(
+                              projectCtx.projectId,
+                            )}/${slug}`;
+                            const isActive =
+                              pathname === href ||
+                              pathname?.startsWith(`${href}/`);
+
+                            return (
+                              <Tooltip key={name}>
+                                <TooltipTrigger
+                                  render={
+                                    <Link
+                                      href={href}
+                                      aria-label={name}
+                                      className={cn(
+                                        "flex h-8 w-8 items-center justify-center rounded-[4px] transition-colors",
+                                        isActive
+                                          ? "bg-brand-subtle text-brand"
+                                          : "text-slate-600 hover:bg-slate-200/70 hover:text-slate-900",
+                                      )}
+                                    />
+                                  }
+                                >
+                                  <Icon className="h-4 w-4" />
+                                </TooltipTrigger>
+                                <TooltipContent side="right">
+                                  {name}
+                                </TooltipContent>
+                              </Tooltip>
+                            );
+                          })}
+                        </>
+                      )}
+                    </div>
+                  </ScrollArea>
                 </div>
-              </div>
 
-              <div className="px-4 pt-2 pb-1.5">
-                <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
-                  Accessible workspaces
-                </span>
-              </div>
-
-              <ScrollArea className="flex-1 px-2">
-                <div className="space-y-0.5">
-                  {workspaces.filter((workspace) => workspace.status === "ACTIVE").map((workspace) => {
-                    const isActive = pathname?.includes(`/workspaces/${workspace.id}`);
-                    return (
-                      <Link
-                        key={workspace.id}
-                        href={APP_ROUTES.WORKSPACE_DETAIL(workspace.id)}
-                        className={cn(
-                          "flex items-center gap-2.5 rounded-[4px] px-2.5 py-2 text-[13px] font-medium transition-all duration-150",
-                          isActive
-                            ? "bg-brand-subtle font-semibold text-brand"
-                            : "text-slate-700 hover:bg-slate-200/60 hover:text-slate-900",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px]",
-                            "bg-blue-100 text-blue-700",
-                          )}
-                        >
-                          <Building2 className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="truncate">{workspace.name}</span>
-                      </Link>
-                    );
-                  })}
+                <div className="flex flex-col items-center gap-1 border-t border-slate-200/80 py-2.5">
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          aria-label="Give feedback"
+                          onClick={handleFeedbackClick}
+                          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-[4px] text-slate-600 hover:bg-slate-200/70 hover:text-slate-900"
+                        />
+                      }
+                    >
+                      <MessageSquarePlus className="h-4 w-4" />
+                    </TooltipTrigger>
+                    <TooltipContent side="right">
+                      {feedbackSent
+                        ? "Thanks for your feedback!"
+                        : "Give feedback"}
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
-
-                <Link
-                  href={APP_ROUTES.WORKSPACES}
-                  className="mt-2 flex items-center gap-2 rounded-[4px] px-2.5 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-200/60 hover:text-slate-900"
-                >
-                  Manage workspaces
-                </Link>
-              </ScrollArea>
-            </div>
-
-            <div className="border-t border-slate-200/80 p-4 text-center">
-              <p className="text-xs text-slate-500">
-                {activeWorkspace
-                  ? `Active workspace: ${activeWorkspace.name}`
-                  : "No active workspace"}
-              </p>
-              <button
-                type="button"
-                onClick={handleFeedbackClick}
-                className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900"
-              >
-                <MessageSquarePlus className="h-3.5 w-3.5" />
-                {feedbackSent ? "Thanks for your feedback!" : "Give feedback"}
-              </button>
-            </div>
+              </>
+            )}
           </aside>
-
-          {!sidebarOpen && (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={() => setSidebarOpen(true)}
-              className="fixed bottom-4 left-4 z-30 h-8 w-8 rounded-full bg-white shadow-md transition-transform hover:scale-105"
-            >
-              <PanelLeftOpen className="h-4 w-4" />
-            </Button>
-          )}
 
           <main className="flex min-w-0 flex-1 overflow-hidden bg-white">
             {children}
